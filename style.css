@@ -2771,3 +2771,221 @@ body:has(.time-capsule-page) .capsule-travel-section {
 .sewing-reset:hover {
     background: #333;
 }
+
+/* WEEK 12 — CREATIVE INQUIRY IV */
+
+.week12-page {
+    width: 100%;
+    max-width: 1000px;
+    margin: 0 auto;
+    padding: 60px 30px;
+    box-sizing: border-box;
+}
+
+.week12-page .doc-header {
+    margin-bottom: 60px;
+}
+
+.week12-subtitle {
+    font-size: 18px;
+    color: #777;
+    line-height: 1.6;
+}
+
+.week12-page .doc-section {
+    display: block;
+    width: 100%;
+    margin-bottom: 70px;
+}
+
+.week12-page p {
+    line-height: 1.8;
+    margin-bottom: 20px;
+}
+
+.week12-page h2 {
+    font-size: 28px;
+    line-height: 1.3;
+    margin-bottom: 20px;
+}
+
+.week12-page h3 {
+    font-size: 18px;
+    font-weight: 600;
+    margin-top: 30px;
+    margin-bottom: 15px;
+}
+
+
+/* Research Questions */
+
+.week12-questions {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    margin: 30px 0;
+}
+
+.week12-question {
+    padding: 15px 0 15px 20px;
+    border-left: 2px solid #222;
+    background: transparent;
+}
+
+.week12-question span {
+    font-size: 13px;
+    color: #888;
+    letter-spacing: 1px;
+}
+
+.week12-question p {
+    margin: 8px 0 0;
+}
+
+
+/* Experiment Categories */
+
+.week12-tag {
+    font-size: 13px;
+    color: #888;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+}
+
+
+/* Interactive Prototypes */
+
+.week12-prototype {
+    width: 100%;
+    margin: 30px 0 0;
+    background: #111;
+    overflow: hidden;
+}
+
+.week12-prototype iframe {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    border: none;
+}
+
+.week12-prototype .orchestra-frame {
+    height: 850px;
+}
+
+.week12-prototype .identities-frame {
+    height: 550px;
+}
+
+.week12-prototype .accumulation-frame {
+    height: 1000px;
+}
+
+.week12-prototype-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 12px 0 30px;
+    font-size: 13px;
+    color: #777;
+}
+
+.week12-prototype-footer a {
+    color: #222;
+    text-decoration: underline;
+}
+
+
+/* Color Palette */
+
+.week12-palette {
+    display: grid;
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+    gap: 0;
+    width: 100%;
+    margin-top: 25px;
+}
+
+.week12-palette div {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+}
+
+.week12-caption {
+    font-size: 13px;
+    color: #888;
+    margin-top: 10px;
+}
+
+
+/* Comparison Table */
+
+.week12-table-wrapper {
+    width: 100%;
+    overflow-x: auto;
+    margin: 25px 0;
+}
+
+.week12-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 15px;
+}
+
+.week12-table th,
+.week12-table td {
+    padding: 18px 12px;
+    border-bottom: 1px solid #ddd;
+    vertical-align: top;
+    line-height: 1.6;
+}
+
+.week12-table th {
+    font-weight: 600;
+    background: #f5f5f5;
+}
+
+
+/* Final Question */
+
+.week12-final-question {
+    border-left: 2px solid #222;
+    padding: 10px 25px;
+    margin-top: 40px;
+}
+
+.week12-final-question p {
+    font-size: 22px;
+    line-height: 1.6;
+    margin: 0;
+}
+
+
+/* Responsive Layout */
+
+@media (max-width: 700px) {
+
+    .week12-page {
+        padding: 30px 20px;
+    }
+
+    .week12-page h2 {
+        font-size: 24px;
+    }
+
+    .week12-prototype .identities-frame {
+        height: 400px;
+    }
+
+    .week12-table {
+        min-width: 500px;
+    }
+
+    .week12-final-question p {
+        font-size: 18px;
+    }
+
+}
