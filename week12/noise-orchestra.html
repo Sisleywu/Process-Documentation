@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Noise Orchestra</title>
+<style>
+
+    header,
+    h1,
+    main > p {
+        display: none;
+    }
+
+    main {
+        padding-top: 24px;
+    }
+* {
+    box-sizing:border-box
+}
+body {
+    margin:0;
+    background:#111;
+    color:#ddd;
+    font:16px Arial,sans-serif
+}
+main {
+    max-width:1000px;
+    margin:auto;
+    padding:45px 24px
+}
+h1 {
+    font-weight:400;
+    letter-spacing:4px
+}
+p {
+    line-height:1.6;
+    color:#aaa
+}
+button,input,textarea,select {
+    font:inherit
+}
+button {
+    background:#242424;
+    color:inherit;
+    border:1px solid #555;
+    padding:12px 18px;
+    border-radius:4px;
+    cursor:pointer
+}
+button:hover,button.active {
+    border-color:#d9b968;
+    color:#e7c77b
+}
+button:disabled {
+    opacity:.4
+}
+section {
+    border:1px solid #444;
+    padding:24px;
+    margin:24px 0;
+    border-radius:8px
+}
+label {
+    display:block;
+    margin:12px 0
+}
+input[type=file] {
+    max-width:100%
+}
+textarea {
+    width:100%;
+    background:#222;
+    color:#eee;
+    border:1px solid #555;
+    padding:12px
+}
+small {
+    color:#aaa
+}
+svg {
+    width:100%;
+    display:block
+}
+ .controls {
+    display:flex;
+    gap:10px;
+    flex-wrap:wrap
+}
+ .track {
+    display:grid;
+    grid-template-columns:100px repeat(16,minmax(0,1fr));
+    gap:5px;
+    align-items:center;
+    margin:12px 0
+}
+.cell {
+    padding: 0;
+    aspect-ratio: .8;
+    background: #292929;
+    border: 0;
+}
+
+/* Horn */
+.track:nth-child(1) .cell.on {
+    background: #FF0808;
+}
+
+/* Truck Noise */
+.track:nth-child(2) .cell.on {
+    background: #848B9B;
+}
+
+/* Drill */
+.track:nth-child(3) .cell.on {
+    background: #F5A000;
+}
+
+/* Siren */
+.track:nth-child(4) .cell.on {
+    background: #0645ED;
+}
+
+/* Crowd */
+.track:nth-child(5) .cell.on {
+    background: #B5A79B;
+}
+
+/* Playback indicator */
+.cell.now {
+    outline: 2px solid #EEEEEE;
+    outline-offset: -2px;
+}
+
+.track:nth-child(3) .on {
+    background:#c5a75f
+}
+ @media(max-width:600px) {
+    .track {
+    grid-template-columns:65px repeat(16,minmax(0,1fr));
+    gap:2px
+}
+.track span {
+    font-size:10px
+}
+section {
+    padding:12px
+}
+
+}
+
+</style>
+<main>
+<small>EXPERIMENT 01 / URBAN SCORE</small>
+<h1>NOISE ORCHESTRA</h1>
+<p>Use the city recordings. Press A S D F J to make noise, then replay the same events on a regular beat.</p>
+<section>
+<div class="controls">
+<button id="record">Record / Start over</button>
+<button id="raw">Replay original timing</button>
+<button id="rhythm">Rearrange & play</button>
+<button id="stop">Stop</button>
+</div>
+<p id="status">Loading recordings…</p>
+<div id="grid">
+</div>
+<div id="pads" class="controls">
+</div>
+<label>Tempo <input id="tempo" type="range" min="60" max="150" value="100"> <span id="bpm">100</span> BPM</label>
+</section>
+<section>
+<label>How did the two versions feel different?</label>
+<textarea id="feedback" rows="4">
+</textarea>
+<button id="save">Export session</button>
+</section>
+</main><script>
+let ctx;
+const buffers={};
+let voices=new Set();function audio(){ctx??=new AudioContext();ctx.resume();return ctx}async function load(i,path){ctx??=new AudioContext();
+const response=await fetch(path);if(!response.ok)throw new Error(path);buffers[i]=await ctx.decodeAudioData(await response.arrayBuffer())}
+async function preload(paths){$('status').textContent='Loading recordings…';
+const results=await Promise.allSettled(paths.map((path,i)=>load(i,path)));
+const failed=results.map((r,i)=>r.status==='rejected'?paths[i]:null).filter(Boolean);
+$('status').textContent=failed.length?'Could not load: '+failed.join(', '):'Audio ready';return !failed.length;}
+function play(i,rate=1,when=0,limit=1){if(!buffers[i])return;
+let c=audio(),s=c.createBufferSource(),g=c.createGain();s.buffer=buffers[i];s.playbackRate.value=rate;s.connect(g);g.connect(c.destination);
+let t=Math.max(c.currentTime,when),d=Math.min(limit,s.buffer.duration/rate);g.gain.setValueAtTime(.001,t);g.gain.linearRampToValueAtTime(.16,t+Math.min(.025,d/3));g.gain.setValueAtTime(.16,t+Math.max(.025,d-.04));g.gain.linearRampToValueAtTime(0,t+d+.01);s.start(t);s.stop(t+d+.02);voices.add(s);s.onended=()=>voices.delete(s)}
+
+function stopAudio(){for(let s of voices){try{s.stop()}catch(e){}}voices.clear()}
+
+function download(data,name){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}const names=['Horn','Truck Noise','Drill','Siren','Crowd'],keys=['a','s','d','f','j'];
+let events=[],start=0,recording=false,timers=[],score=[];
+const $=id=>document.getElementById(id);
+names.forEach((n,i)=>{let b=document.createElement('button');b.textContent=keys[i].toUpperCase()+' / '+n;b.onclick=()=>hit(i);
+$('pads').append(b)});function draw(step=-1){$('grid').innerHTML='';
+names.forEach((n,i)=>{let row=document.createElement('div');row.className='track';
+let s=document.createElement('span');s.textContent=n.toUpperCase();row.append(s);for(let j=0;j<16;j++){let b=document.createElement('div');b.className='cell'+(score.some(e=>e.i===i&&e.step===j)?' on':'')+(j===step?' now':'');row.append(b)}$('grid').append(row)})}
+
+function halt(){timers.forEach(clearTimeout);timers=[];stopAudio();
+draw()}
+
+function hit(i){if(!buffers[i]){$('status').textContent=names[i]+' is not ready yet';return}play(i);if(recording&&events.length<64){events.push({i,t:(performance.now()-start)/1000});score=events.map((e,j)=>({...e,step:j%16}));
+draw();
+$('status').textContent=events.length+' recorded events'}}document.addEventListener('keydown',e=>{if(e.repeat||/INPUT|TEXTAREA|BUTTON/.test(e.target.tagName))return;
+let i=keys.indexOf(e.key.toLowerCase());if(i>=0)hit(i)});
+$('record').onclick=()=>{halt();events=[];score=[];start=performance.now();recording=true;
+draw();
+$('status').textContent='Recording… press keys'};function replay(regular){halt();recording=false;if(!events.length)return;
+let beat=60/+$('tempo').value/2;
+let first=events[0].t;events.forEach((e,j)=>{let delay=regular?j*beat:e.t-first;timers.push(setTimeout(()=>{play(e.i,1,0,regular?beat:.8);draw(j%16)},delay*1000))});
+$('status').textContent=regular?'Regular rhythm':'Original timing'}$('raw').onclick=()=>replay(false);
+$('rhythm').onclick=()=>replay(true);
+$('stop').onclick=()=>{recording=false;halt()};
+$('tempo').oninput=()=> $('bpm').textContent=$('tempo').value;
+$('save').onclick=()=>download({events,tempo:+$('tempo').value,feedback:$('feedback').value},'orchestra-response.json');
+draw();
+preload(['audio/car horn.m4a', 'audio/truck noise.m4a', 'audio/construction.m4a', 'audio/ambulance.m4a', 'audio/crowd.m4a']);
+</script></html>

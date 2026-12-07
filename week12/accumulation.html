@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Accumulation</title>
+
+<style>
+    header,
+    h1,
+    main > p {
+        display: none;
+    }
+
+    main {
+        padding-top: 24px;
+    }
+* {
+    box-sizing:border-box
+}
+body {
+    margin:0;
+    background:#111;
+    color:#ddd;
+    font:16px Arial,sans-serif
+}
+main {
+    max-width:1000px;
+    margin:auto;
+    padding:45px 24px
+}
+h1 {
+    font-weight:400;
+    letter-spacing:4px
+}
+p {
+    line-height:1.6;
+    color:#aaa
+}
+button,input,textarea,select {
+    font:inherit
+}
+button {
+    background:#242424;
+    color:inherit;
+    border:1px solid #555;
+    padding:12px 18px;
+    border-radius:4px;
+    cursor:pointer
+}
+button:hover,button.active {
+    border-color:#d9b968;
+    color:#e7c77b
+}
+button:disabled {
+    opacity:.4
+}
+section {
+    border:1px solid #444;
+    padding:24px;
+    margin:24px 0;
+    border-radius:8px
+}
+label {
+    display:block;
+    margin:12px 0
+}
+input[type=file] {
+    max-width:100%
+}
+textarea {
+    width:100%;
+    background:#222;
+    color:#eee;
+    border:1px solid #555;
+    padding:12px
+}
+small {
+    color:#aaa
+}
+svg {
+    width:100%;
+    display:block
+}
+ .controls {
+    display:flex;
+    gap:10px;
+    flex-wrap:wrap
+}
+ .track {
+    display:grid;
+    grid-template-columns:100px repeat(16,minmax(0,1fr));
+    gap:5px;
+    align-items:center;
+    margin:12px 0
+}
+.cell {
+    padding:0;
+    aspect-ratio: .8;
+    background:#292929;
+    border:0
+}
+.cell.on {
+    background:#b8b8b2
+}
+.cell.now {
+    outline:2px solid #e6c372
+}
+.track:nth-child(3) .on {
+    background:#c5a75f
+}
+ @media(max-width:600px) {
+    .track {
+    grid-template-columns:65px repeat(16,minmax(0,1fr));
+    gap:2px
+}
+.track span {
+    font-size:10px
+}
+section {
+    padding:12px
+}
+
+}
+
+</style>
+<main>
+<small>EXPERIMENT 03 / THE PIERCED EAR</small>
+<h1>ACCUMULATION</h1>
+<p>Each sound leaves a physical trace. How much can an ear hold?</p>
+<section>
+<svg viewBox="0 0 500 400" style="background:#e9e4d8;border-radius:6px">
+<path d="M190 110 C145 45 210 20 270 40 C365 60 365 145 315 215 C280 260 290 320 240 355 C195 385 150 340 175 290 C200 240 215 175 190 110Z" fill="#d3ae98" stroke="#685247" stroke-width="5"/>
+<path d="M211 127 C175 65 253 48 291 88 C338 139 277 200 250 235 Q221 270 232 310" fill="none" stroke="#a47e69" stroke-width="7"/>
+<ellipse cx="226" cy="172" rx="23" ry="32" fill="#705044"/>
+<g id="objects">
+</g>
+<text x="250" y="385" text-anchor="middle" fill="#685247" font-size="12" id="count">0 SOUND EVENTS</text>
+</svg>
+<p id="status">Choose a sound to leave a trace.</p>
+<div id="pads" class="controls">
+</div>
+<p>
+<button id="silence">Return to Silence</button> <button id="mute">Mute / Stop audio</button>
+</p>
+</section>
+<section>
+<label>When did the accumulation start to feel overwhelming?</label>
+<textarea id="feedback" rows="3">
+</textarea>
+<button id="save">Export response</button>
+</section>
+</main><script>
+let ctx;
+const buffers={};
+let voices=new Set();function audio(){ctx??=new AudioContext();ctx.resume();return ctx}async function load(i,path){ctx??=new AudioContext();
+const response=await fetch(path);if(!response.ok)throw new Error(path);buffers[i]=await ctx.decodeAudioData(await response.arrayBuffer())}
+async function preload(paths){$('status').textContent='Loading recordings…';
+const results=await Promise.allSettled(paths.map((path,i)=>load(i,path)));
+const failed=results.map((r,i)=>r.status==='rejected'?paths[i]:null).filter(Boolean);
+$('status').textContent=failed.length?'Could not load: '+failed.join(', '):'Audio ready';return !failed.length;}
+function play(i,rate=1,when=0,limit=1){if(!buffers[i])return;
+let c=audio(),s=c.createBufferSource(),g=c.createGain();s.buffer=buffers[i];s.playbackRate.value=rate;s.connect(g);g.connect(c.destination);
+let t=Math.max(c.currentTime,when),d=Math.min(limit,s.buffer.duration/rate);g.gain.setValueAtTime(.001,t);g.gain.linearRampToValueAtTime(.16,t+Math.min(.025,d/3));g.gain.setValueAtTime(.16,t+Math.max(.025,d-.04));g.gain.linearRampToValueAtTime(0,t+d+.01);s.start(t);s.stop(t+d+.02);voices.add(s);s.onended=()=>voices.delete(s)}
+
+function stopAudio(){for(let s of voices){try{s.stop()}catch(e){}}voices.clear()}
+
+function download(data,name){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}const $=id=>document.getElementById(id),names=['Construction','Car Horn','Siren','Truck Noise'],colors=['#777','#b79b55','#b7584b','#778c90'];
+let events=[],muted=false;
+const shapes=['<rect x="-5" y="-47" width="10" height="45" fill="#777"/><path d="M-5 -2 L0 14 L5 -2Z" fill="#555"/><path d="M-9 -40 L9 -32 M-9 -28 L9 -20 M-9 -16 L9 -8" stroke="#333" stroke-width="3"/>','<path d="M-5 10 V-18 L-22 -44 H22 L5 -18 V10Z" fill="#b79b55" stroke="#67552d"/><ellipse cy="-44" rx="22" ry="6" fill="#625233"/>','<rect x="-6" y="-18" width="12" height="30" fill="#666"/><path d="M-16 -18 V-36 Q0 -60 16 -36 V-18Z" fill="#b7584b" stroke="#773e35"/>','<rect x="-15" y="-55" width="30" height="53" rx="4" fill="#778c90" stroke="#444"/><rect x="-10" y="-48" width="20" height="18" fill="#d3e0dd"/><circle cx="-8" cy="-9" r="4" fill="#333"/><circle cx="8" cy="-9" r="4" fill="#333"/>'];
+names.forEach((n,i)=>{let b=document.createElement('button');b.textContent=n;b.onclick=()=>add(i);
+$('pads').append(b)});function add(i){if(!muted&&buffers[i]){stopAudio();play(i,1,0,2)}let j=events.length;events.push({sound:names[i],time:new Date().toISOString()});
+let angle=j*2.39996,x=250+Math.cos(angle)*(65+(j%3)*8),y=192+Math.sin(angle)*125;
+let g=document.createElementNS('http://www.w3.org/2000/svg','g');g.setAttribute('transform',`translate(${x} ${y}) rotate(${angle*180/Math.PI+90})`);g.innerHTML=shapes[i];
+$('objects').append(g);if($('objects').children.length>70)$('objects').firstChild.remove();
+$('count').textContent=events.length+' SOUND EVENTS';
+$('status').textContent=names[i]+(buffers[i]?'':' (audio unavailable or loading)')}$('silence').onclick=()=>{stopAudio();events=[];
+$('objects').innerHTML='';
+$('count').textContent='0 SOUND EVENTS';
+$('status').textContent='Silence'};
+$('mute').onclick=()=>{muted=!muted;stopAudio();
+$('mute').textContent=muted?'Unmute':'Mute / Stop audio'};
+$('save').onclick=()=>download({events,feedback:$('feedback').value},'accumulation-response.json');
+preload(['audio/construction.m4a', 'audio/car horn.m4a', 'audio/ambulance.m4a', 'audio/truck noise.m4a']);
+</script></html>

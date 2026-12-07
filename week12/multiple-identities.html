@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>One Sound, Multiple Identities</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #080910;
+        color: #eee;
+        font:
+          14px Arial,
+          sans-serif;
+      }
+      canvas {
+        transform: translateY(-60px);
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      p {
+        color: #aaa;
+        line-height: 1.5;
+      }
+      .controls {
+        position: fixed;
+        bottom: 24px;
+        left: 24px;
+        right: 24px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+      }
+      button {
+        background: #121321dd;
+        color: #eee;
+        border: 1px solid #555;
+        padding: 12px 18px;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      button.active {
+        border-color: #d6aaff;
+        color: #d6aaff;
+      }
+      #status {
+        color: #bbb;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="art"></canvas>
+    <header>
+      <p>EXPERIMENT 02 / AUDIO-REACTIVE ART</p>
+      <h1>ONE SOUND, MULTIPLE IDENTITIES</h1>
+      <p>One urban recording. Three ways of listening.</p>
+    </header>
+    <div class="controls">
+      <button id="start">Play sound</button>
+      <button class="mode active" data-mode="0">Original</button>
+      <button class="mode" data-mode="1">Rhythmic</button>
+      <button class="mode" data-mode="2">Dreamlike</button>
+      <button id="stop">Pause</button>
+      <span id="status">Click Play to begin.</span>
+    </div>
+    <script>
+      const AUDIO_PATH = "audio/construction.m4a";
+      const canvas = document.getElementById("art");
+      const pen = canvas.getContext("2d");
+      const status = document.getElementById("status");
+      let w,
+        h,
+        mode = 0,
+        audio,
+        analyser,
+        buffer,
+        source,
+        gain,
+        filter;
+      let playing = false,
+        generation = 0,
+        phase = 0;
+      let bins = new Uint8Array(256);
+      function resize() {
+        const dpr = Math.min(devicePixelRatio || 1, 2);
+        w = innerWidth;
+        h = innerHeight;
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        pen.setTransform(dpr, 0, 0, dpr, 0, 0);
+        pen.fillStyle = "#080910";
+        pen.fillRect(0, 0, w, h);
+      }
+      window.addEventListener("resize", resize);
+      resize();
+      async function play() {
+        stop();
+        const token = generation;
+        try {
+          if (!audio) {
+            audio = new (window.AudioContext || window.webkitAudioContext)();
+            analyser = audio.createAnalyser();
+            analyser.fftSize = 512;
+            gain = audio.createGain();
+            gain.gain.value = 0.35;
+            filter = audio.createBiquadFilter();
+            filter.type = "lowpass";
+            filter.connect(analyser);
+            analyser.connect(gain);
+            gain.connect(audio.destination);
+          }
+          await audio.resume();
+          if (!buffer) {
+            status.textContent = "Loading recording…";
+            const response = await fetch(AUDIO_PATH);
+            if (!response.ok) throw new Error("Audio file not found");
+            buffer = await audio.decodeAudioData(await response.arrayBuffer());
+          }
+          if (token !== generation) return;
+          source = audio.createBufferSource();
+          source.buffer = buffer;
+          source.loop = true;
+          source.playbackRate.value = mode === 2 ? 0.85 : 1;
+          source.loopStart = 0;
+          source.loopEnd =
+            mode === 1 ? Math.min(0.75, buffer.duration) : buffer.duration;
+          filter.frequency.value = mode === 2 ? 6500 : 18000;
+          source.connect(filter);
+          source.start();
+          playing = true;
+          status.textContent = [
+            "Original recording",
+            "Repeated sound fragment",
+            "Slowed and filtered recording",
+          ][mode];
+        } catch (error) {
+          if (token === generation)
+            status.textContent = error.message + " — check " + AUDIO_PATH;
+        }
+      }
+      function stop() {
+        generation++;
+        if (source) {
+          try {
+            source.stop();
+          } catch (e) {}
+          source.disconnect();
+          source = null;
+        }
+        playing = false;
+        status.textContent = "Paused";
+      }
+      document.getElementById("start").onclick = play;
+      document.getElementById("stop").onclick = stop;
+      document.querySelectorAll(".mode").forEach((button) => {
+        button.onclick = () => {
+          mode = Number(button.dataset.mode);
+          document
+            .querySelectorAll(".mode")
+            .forEach((b) => b.classList.toggle("active", b === button));
+          play();
+        };
+      });
+      // Stable irregularities make each stroke resemble a hand-drawn pencil mark.
+      function grain(i, j, k = 0) {
+        const n = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453;
+        return (n - Math.floor(n)) * 2 - 1;
+      }
+      function draw() {
+        requestAnimationFrame(draw);
+        if (playing && analyser) analyser.getByteFrequencyData(bins);
+        else bins.fill(0);
+        const energy = bins.reduce((a, b) => a + b, 0) / (255 * bins.length);
+        phase += 0.004 + energy * 0.028;
+        pen.globalCompositeOperation = "source-over";
+        pen.globalAlpha = 1;
+        pen.fillStyle = "#080910";
+        pen.fillRect(0, 0, w, h);
+        const scale = Math.min(w, h);
+        const count = 48;
+        const palette = [
+          "#002DAB",
+          "#E12626",
+          "#F9FF4B",
+          "#008A43",
+          "#FF95ED",
+          "#E8C8FF",
+          "#FF6523",
+          "#4AF0FF",
+          "#F7FF80",
+        ];
+        pen.lineCap = "round";
+        pen.lineJoin = "round";
+        for (let i = 0; i < count; i++) {
+          const f = i / (count - 1);
+          const strength = bins[Math.floor(f * 100)] / 255;
+          const ink =
+            palette[
+              Math.floor((grain(i, 17) + 1) * 0.5 * palette.length) %
+                palette.length
+            ];
+          const points = [];
+          const start = 0.06 + (grain(i, 1) + 1) * 0.035;
+          const end = 0.94 - (grain(i, 2) + 1) * 0.035;
+          for (let j = 0; j <= 150; j++) {
+            const u = j / 150;
+            const x = w * (start + u * (end - start)) + grain(i, j, 2) * 1.5;
+            const envelope = Math.sin(Math.PI * u);
+            const drift =
+              Math.sin(u * 7 + phase + f * 5 + grain(i, 3) * 0.8) * 0.13;
+            const weave = Math.cos(u * 17 - phase * 0.5 + f * 8) * 0.045;
+            const texture =
+              mode === 0
+                ? Math.sin(u * 73 + f * 23 + phase * 2) *
+                  (0.009 + strength * 0.04)
+                : mode === 1
+                  ? Math.sin(u * 34 + phase * 3 + f * 2) *
+                    (0.025 + strength * 0.045)
+                  : Math.sin(u * 5 - phase + f * 9) * 0.065;
+            const wobble = Math.sin(j * 0.83 + i * 2) * 2.1 + grain(i, j) * 1.8;
+            const y =
+              h * 0.53 +
+              (f - 0.5) * scale * 0.46 +
+              envelope *
+                scale *
+                (drift + weave + texture) *
+                (1 + energy * 1.5) +
+              wobble;
+            points.push([x, y]);
+          }
+          // Short overlapping strokes, uneven pressure and small gaps.
+          for (let pass = 0; pass < 2; pass++) {
+            for (let j = 1; j < points.length; j++) {
+              if (grain(i, j, pass + 5) > (mode === 0 ? 0.86 : 0.95)) continue;
+              const pressure = 0.5 + 0.5 * Math.sin(j * 0.16 + i * 2);
+              pen.strokeStyle = ink;
+              pen.globalAlpha = pass === 0 ? 0.88 : 0.22;
+              pen.lineWidth =
+                (pass === 0 ? 0.55 : 0.35) + pressure * 1.1 + strength * 0.65;
+              const offset = pass * grain(i, j, 9) * 2.8;
+              pen.beginPath();
+              pen.moveTo(points[j - 1][0], points[j - 1][1] + offset);
+              pen.lineTo(points[j][0], points[j][1] + offset);
+              pen.stroke();
+            }
+          }
+        }
+      }
+
+      draw();
+    </script>
+  </body>
+</html>
