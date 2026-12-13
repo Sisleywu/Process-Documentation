@@ -1,0 +1,950 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Pierced Ear</title>
+<script>
+/* ==========================================================================
+   THE PIERCED EAR — 配置区 CONFIG
+   --------------------------------------------------------------------------
+   画面上没有任何界面。点击耳朵的不同区域 → 插入该区域的管子，并播放它的声音；
+   再点一次（点耳朵上同一区域，或直接点那根管子）→ 拔出管子，声音淡出暂停。
+   耳朵的伤势只增不减：每插入一次就更严重一点（刺入处留下伤口，整只耳朵越来越红肿），
+   拔出管子不会恢复。管子全部拔出 → 回归自然；再插入任意一根，城市噪音回来。按 R 回到最初。
+
+   替换素材只需要改这里，路径都相对于 index.html。
+   · 图片：透明背景 PNG / WebP，所有图片画布尺寸一致（见 README「重新拍摄」）
+   · 音频：MP3 / WAV / M4A。文件不存在时自动用内置合成音代替
+   · 坐标：0–1 的相对坐标（相对图片宽高）。按 D 打开调试模式可以看到分区，
+           Shift+点击 画面任意位置会显示该点坐标
+   ========================================================================== */
+const CONFIG = {
+
+  images: {
+    clean: 'images/ear/clean.webp',  // 干净的耳朵（开始时的样子，最底层）
+    blood: 'images/ear/blood.webp',  // 整体伤势层：红肿和远处的血迹，随插入次数一级一级显现
+  },
+
+  severity: {
+    fullAfter: 11,       // 一共插入多少次后，整体伤势达到最重
+    maxOpacity: 1,       // 整体伤势层最重时的不透明度（想更克制就调小）
+    stepFade: 1600,      // 每加重一级的过渡（毫秒）
+    woundFade: 1300,     // 刺入处伤口出现的过渡（毫秒）
+  },
+
+  /* 管子列表
+     layer : 这根管子的透明图层（和耳朵图片同样大小）
+     wound : 这根管子留下的伤口（刺入处的孔、血迹、红肿）—— 第一次插入时出现，之后一直留着
+     sound : file  —— 城市噪音录音（循环）；留空或找不到 → 用 synth 合成音代替
+             synth —— horn 喇叭 / siren 警笛 / rumble 卡车低频 / jackhammer 电镐 / beeper 倒车提示 /
+                      screech 刹车尖啸 / crowd 人群 / drill 电钻 / alarm 车辆警报 / heli 直升机 / roar 交通轰鸣
+             gain  —— 这一层的音量（1 = 标准）
+     pan   : 声像 -1 左 … 1 右
+     area  : 这根管子"负责"的耳朵区域的中心点；点击耳朵时，离哪个中心点最近就切换哪根管子
+     hit   : 管子本身的点击范围 [x1, y1, x2, y2, 半径]（插着的时候直接点管子也能拔出）    */
+  tubes: [
+    { name: 'Brass wire',  // 01 右上 黄铜细丝
+      layer: 'images/layers/01.webp',  wound: 'images/wounds/01.webp',
+      sound: { file: 'audio/city/car horn.m4a', synth: 'horn', gain: 1.0 },
+      pan: 0.46, area: [0.6405, 0.3555], hit: [0.8459, 0.0422, 0.6678, 0.2808, 0.0144] },
+    { name: 'Steel rod',  // 02 右中 横穿的钢棒
+      layer: 'images/layers/02.webp',  wound: 'images/wounds/02.webp',
+      sound: { file: 'audio/city/ambulance.m4a', synth: 'siren', gain: 0.9 },
+      pan: 0.32, area: [0.6728, 0.602], hit: [0.8646, 0.5848, 0.4861, 0.6456, 0.0144] },
+    { name: 'Steel tube',  // 03 耳甲腔里的钢管
+      layer: 'images/layers/03.webp',  wound: 'images/wounds/03.webp',
+      sound: { file: 'audio/city/truck noise.m4a', synth: 'rumble', gain: 1.0 },
+      pan: -0.07, area: [0.46, 0.5], hit: [0.46, 0.5, 0.46, 0.5, 0.0312] },
+    { name: 'Brass tube',  // 04 顶部 粗黄铜管
+      layer: 'images/layers/04.webp',  wound: 'images/wounds/04.webp',
+      sound: { file: 'audio/city/construction.m4a', synth: 'jackhammer', gain: 0.9 },
+      pan: -0.03, area: [0.5139, 0.3329], hit: [0.4556, 0.1626, 0.5095, 0.2717, 0.0618] },
+    { name: 'Short steel tube',  // 05 左上 短钢管
+      layer: 'images/layers/05.webp',  wound: 'images/wounds/05.webp',
+      sound: { file: '', synth: 'beeper', gain: 0.8 },
+      pan: -0.2, area: [0.4305, 0.4112], hit: [0.3981, 0.2887, 0.385, 0.3731, 0.0407] },
+    { name: 'Long brass rod',  // 06 左侧 长黄铜杆
+      layer: 'images/layers/06.webp',  wound: 'images/wounds/06.webp',
+      sound: { file: '', synth: 'screech', gain: 0.75 },
+      pan: -0.52, area: [0.4017, 0.4979], hit: [0.3494, 0.4707, 0.0689, 0.4789, 0.0144] },
+    { name: 'Brass strip',  // 07 右下 黄铜片
+      layer: 'images/layers/07.webp',  wound: 'images/wounds/07.webp',
+      sound: { file: '', synth: 'crowd', gain: 1.0 },
+      pan: 0.58, area: [0.6704, 0.7214], hit: [0.6982, 0.7643, 0.9511, 0.8788, 0.042] },
+    { name: 'Long steel rod',  // 08 左下 长钢棒
+      layer: 'images/layers/08.webp',  wound: 'images/wounds/08.webp',
+      sound: { file: '', synth: 'drill', gain: 0.8 },
+      pan: -0.48, area: [0.454, 0.7028], hit: [0.4192, 0.7438, 0.0444, 0.9357, 0.0197] },
+    { name: 'Copper wire',  // 09 右侧 铜丝
+      layer: 'images/layers/09.webp',  wound: 'images/wounds/09.webp',
+      sound: { file: '', synth: 'alarm', gain: 0.7 },
+      pan: 0.51, area: [0.702, 0.4359], hit: [0.8141, 0.3422, 0.7474, 0.3898, 0.0144] },
+    { name: 'Brass stub',  // 10 左侧 短黄铜管
+      layer: 'images/layers/10.webp',  wound: 'images/wounds/10.webp',
+      sound: { file: '', synth: 'heli', gain: 1.0 },
+      pan: -0.33, area: [0.4123, 0.5549], hit: [0.3636, 0.5466, 0.2658, 0.591, 0.0267] },
+    { name: 'Copper ring',  // 11 耳垂 铜环
+      layer: 'images/layers/11.webp',  wound: 'images/wounds/11.webp',
+      sound: { file: '', synth: 'roar', gain: 1.0 },
+      pan: 0.28, area: [0.6292, 0.7782], hit: [0.6528, 0.8444, 0.6528, 0.8444, 0.0543] },
+  ],
+
+  /* 耳朵轮廓：只有点在轮廓里面（或点在插着的管子上）才有反应 */
+  earOutline: [[0.5122,0.2461],[0.4867,0.2583],[0.4761,0.2706],[0.4706,0.2839],[0.4178,0.315],[0.3944,0.3433],[0.3689,0.3967],[0.3517,0.4961],[0.3644,0.5439],[0.3806,0.5783],[0.3928,0.635],[0.4122,0.6894],[0.4222,0.7383],[0.4328,0.8233],[0.4494,0.8672],[0.4761,0.9111],[0.5028,0.9383],[0.5339,0.9517],[0.5561,0.9561],[0.5789,0.9561],[0.6178,0.9483],[0.64,0.9361],[0.6639,0.9117],[0.6811,0.8739],[0.6967,0.8194],[0.6978,0.79],[0.7083,0.7644],[0.7033,0.7278],[0.7067,0.7122],[0.7089,0.6139],[0.7256,0.5467],[0.7561,0.485],[0.7589,0.4261],[0.74,0.3589],[0.7133,0.3211],[0.6744,0.2867],[0.6256,0.2656],[0.5928,0.2606],[0.5539,0.2606],[0.5356,0.2483]],
+
+  nature: {
+    file: 'audio/nature/nature.mp3', // 结局的自然环境音；找不到就用合成的风声 + 流水 + 鸟鸣
+    fileGain: 0.8,
+    sine: true,                      // 叠加柔和的正弦波和声 + 偶尔的钟声
+    sineGain: 0.55,
+    synthAmbience: 'auto',           // 'auto'：没有自然音文件时才合成；true 总是；false 从不
+    fadeIn: 7,                       // 秒
+  },
+
+  sfx: {                             // 插入 / 拔出瞬间的短音效，留空 = 合成
+    pierce: '',                      // 例如 'audio/sfx/pierce.wav'
+    pull: '',
+    gain: 0.55,
+  },
+
+  audio: {
+    masterGain: 0.9,
+    cityGain: 1.0,       // 所有城市噪音的总音量
+    fileLevel: 0.75,     // 真实录音的基准音量
+    synthLevel: 1.0,     // 合成音的基准音量
+    panAmount: 0.8,      // 0 = 全部居中
+    fadeIn: 0.7,         // 插入后噪音淡入（秒）
+    fadeOut: 1.2,        // 拔出后淡出再暂停（秒）
+  },
+
+  flow: {
+    natureWhenEmpty: true,    // 全部拔出后进入"回归自然"
+    autoResetSeconds: 0,      // 回归自然后停留多少秒自动回到干净的耳朵（展览循环用，0 = 关闭）
+  },
+
+  visual: {
+    insertFade: 140,     // 插入：管子出现（短，像一次刺入）
+    removeFade: 450,     // 拔出：管子消失
+    resetFade: 2000,     // 按 R 回到最初时，伤势褪去的时长
+    tremor: 2.4,         // 噪音越密，画面越轻微颤动（像素，0 = 关闭）
+    pressure: 0.55,      // 噪音越密，四周越暗（0 = 关闭）
+    margin: { top: 0.05, bottom: 0.05, side: 0.04 },  // 照片四周留白（占屏幕比例）
+  },
+
+  ui: {
+    hoverPreview: true,  // 悬停时：未插入的管子淡淡浮现 / 已插入的管子变半透明
+    ghostOpacity: 0.28,
+    pullPreview: 0.5,
+    cursor: true,        // 悬停时光标显示 ＋（插入）/ －（拔出）；false = 普通手形
+    idleHideSeconds: 4,  // 鼠标静止多久后隐藏光标（0 = 不隐藏）
+  },
+};
+</script>
+
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#0c0b0a}
+body{-webkit-user-select:none;user-select:none}
+.layer{position:fixed;inset:0;pointer-events:none}
+#bg{background:radial-gradient(ellipse 58% 68% at 50% 47%,#24211e 0%,#171513 52%,#0b0a09 100%)}
+#dawn{background:radial-gradient(ellipse 62% 72% at 50% 46%,#4b463d 0%,#2e2a25 48%,#14120f 100%);opacity:0;transition:opacity 7s ease}
+#pressure{background:radial-gradient(ellipse 50% 58% at 50% 48%,rgba(0,0,0,0) 30%,rgba(0,0,0,.85) 100%);opacity:0;transition:opacity 1.4s ease}
+#grain{opacity:.06;mix-blend-mode:overlay;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1.2 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+body[data-phase=nature] #dawn{opacity:1}
+
+#stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+#frame{position:relative;will-change:transform}
+.photo{position:absolute;inset:0;width:100%;height:100%}
+.comp img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;-webkit-user-drag:none;opacity:0}
+.comp img.clean{opacity:1}
+.comp img.blood{transition:opacity var(--step,1.6s) ease}
+.comp img.wound{transition:opacity var(--wf,1.3s) ease-out}
+.comp img.wound.in{opacity:1}
+.comp img.tube{transition:opacity var(--rm,.45s) ease}
+.comp img.tube.in{opacity:1;transition-duration:var(--ins,.14s)}
+.comp.resetting img{transition-duration:var(--reset,2s)!important}
+#hits{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#hits .hit{fill:none;stroke:transparent;stroke-linecap:round;pointer-events:none}
+#hits .hit.in{pointer-events:stroke}
+#hits #ear{fill:transparent;stroke:none;pointer-events:fill}
+#regions{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:none;opacity:.45}
+body.idle,body.idle *{cursor:none!important}
+
+/* 调试（按 D） */
+#debug{position:fixed;top:4vh;right:2vw;max-width:560px;max-height:90vh;overflow:auto;padding:12px 14px;background:rgba(10,10,9,.86);
+  border:1px solid #3a3631;font:11px/1.55 ui-monospace,Menlo,Consolas,monospace;color:#cfc7b9;display:none;white-space:pre;-webkit-user-select:text;user-select:text}
+body.debug #debug,body.debug #regions{display:block}
+body.debug #hits .hit.in{stroke:rgba(80,200,255,.35)}
+body.debug #hits #ear{stroke:rgba(255,255,255,.6);stroke-width:1.5;vector-effect:non-scaling-stroke;stroke-dasharray:4 4}
+#hits .lbl{display:none;font:600 24px Arial;fill:#fff;paint-order:stroke;stroke:#000;stroke-width:4;pointer-events:none;text-anchor:middle;dominant-baseline:middle}
+body.debug #hits .lbl{display:block}
+#pt{fill:#ff5a3c;display:none}
+body.debug #pt{display:block}
+</style>
+</head>
+
+<body data-phase="intro">
+<div class="layer" id="bg"></div>
+<div class="layer" id="dawn"></div>
+<div class="layer" id="pressure"></div>
+<div id="stage">
+  <div id="frame">
+    <div id="imgs"></div>
+    <canvas id="regions"></canvas>
+    <svg id="hits" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none">
+      <polygon id="ear"/>
+      <g id="tubeHits"></g>
+      <g id="labels"></g>
+      <circle id="pt" r="5"/>
+    </svg>
+  </div>
+</div>
+<div class="layer" id="grain"></div>
+<div id="debug"></div>
+
+<script>
+/* ==========================================================================
+   ENGINE —— 一般不需要改动
+   隐藏快捷键：1…9 / 0 / - 直接切换第 1…11 根管子 · R 回到开始 · M 静音 · F 全屏 · D 调试
+   ========================================================================== */
+(function () {
+'use strict';
+const C = CONFIG, N = C.tubes.length;
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const pad2 = n => String(n).padStart(2, '0');
+const SVGNS = 'http://www.w3.org/2000/svg';
+
+// phase: 'intro'（还没插过）→ 'pierced'（有管子）→ 'nature'（全部拔出）
+// events：一共插入过多少次（只增不减）；wounded：插过的管子（伤口留着）
+const S = { phase: 'intro', inserted: new Set(), events: 0, wounded: new Set(), debug: false, muted: false };
+const count = () => S.inserted.size;
+function setPhase(p) { S.phase = p; document.body.dataset.phase = p; }
+
+/* ------------------------------------------------------------------ 图片 */
+let aspect = 1;
+const imgsBox = $('imgs'), frame = $('frame');
+const imgStatus = new Map();
+function makeImg(src, ph, parent, cls) {
+  const el = new Image(); el.alt = ''; el.draggable = false; if (cls) el.className = cls;
+  el._src = src || '(none)';
+  el._ready = new Promise(res => {
+    el.onload = () => { if (!imgStatus.has(el)) imgStatus.set(el, 'photo'); res(el); };
+    el.onerror = () => { if (imgStatus.get(el) === 'placeholder') { res(el); return; } imgStatus.set(el, 'placeholder'); el.src = ph(); };
+  });
+  if (src) el.src = src; else { imgStatus.set(el, 'placeholder'); el.src = ph(); }
+  parent.appendChild(el);
+  return el;
+}
+const IMG = {};
+IMG.comp = document.createElement('div'); IMG.comp.className = 'photo comp'; imgsBox.appendChild(IMG.comp);
+IMG.clean = makeImg(C.images.clean, () => phSVG('clean'), IMG.comp, 'clean');
+IMG.blood = C.images.blood ? makeImg(C.images.blood, () => phSVG('blood'), IMG.comp, 'blood') : document.createElement('img');
+IMG.wound = C.tubes.map((t, i) => t.wound ? makeImg(t.wound, () => phSVG('wound', i), IMG.comp, 'wound') : null);   // wound 留空 = 不用局部伤口，只用整体伤势层
+IMG.layer = C.tubes.map((t, i) => makeImg(t.layer, () => phSVG('layer', i), IMG.comp, 'tube'));
+[['--ins', C.visual.insertFade], ['--rm', C.visual.removeFade], ['--step', C.severity.stepFade], ['--wf', C.severity.woundFade], ['--reset', C.visual.resetFade]]
+  .forEach(([k, v]) => frame.style.setProperty(k, v + 'ms'));
+IMG.clean._ready.then(el => {
+  if (imgStatus.get(el) === 'photo' && el.naturalWidth) { aspect = el.naturalWidth / el.naturalHeight; layout(); buildHits(); }
+});
+
+/* 占位图：没有照片时用简单的 SVG 画出耳朵和管子，保证流程完整可用 */
+function phSVG(kind, k) {
+  const W = 1000, H = Math.round(1000 / aspect);
+  const P = C.earOutline.map(([x, y]) => [x * W, y * H]);
+  const xs = P.map(p => p[0]), ys = P.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, w = x1 - x0, h = y1 - y0;
+  let s = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${W} ${H}'>`;
+  if (kind === 'blood') return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s + `<polygon points='${P.map(p => p.join(',')).join(' ')}' fill='#9b3b33' opacity='.35'/></svg>`);
+  if (kind === 'wound') { const [x, y] = C.tubes[k].area; return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s + `<circle cx='${x * W}' cy='${y * H}' r='14' fill='#5a1d1a'/><circle cx='${x * W}' cy='${y * H}' r='34' fill='#a3342c' opacity='.35'/></svg>`); }
+  if (kind === 'layer') {
+    const [a, b, c, d, r] = C.tubes[k].hit, sw = Math.max(5, r * W * 0.6), col = ['#b59b5c', '#a3a39c', '#b97c57'][k % 3];
+    s += (a === c && b === d)
+      ? `<circle cx='${a * W}' cy='${b * H}' r='${sw * 0.9}' fill='none' stroke='${col}' stroke-width='${sw * 0.45}'/>`
+      : `<line x1='${a * W}' y1='${b * H}' x2='${c * W}' y2='${d * H}' stroke='${col}' stroke-width='${sw}' stroke-linecap='round'/>`;
+  } else {
+    s += `<polygon points='${P.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ')}' fill='#c9b09f' stroke='#7b6054' stroke-width='3'/>`;
+    s += `<path d='M${cx - w * .22},${cy + h * .18} C${cx - w * .36},${cy - h * .32} ${cx + w * .34},${cy - h * .44} ${cx + w * .26},${cy - h * .02} S${cx},${cy + h * .2} ${cx + w * .02},${cy + h * .34}' fill='none' stroke='#a7887a' stroke-width='14' stroke-linecap='round'/>`;
+    s += `<ellipse cx='${cx - w * .02}' cy='${cy - h * .02}' rx='${w * .1}' ry='${h * .1}' fill='#8c6858' opacity='.75'/>`;
+    s += `<text x='${W / 2}' y='${H - 16}' text-anchor='middle' font-family='Arial' font-size='16' letter-spacing='4' fill='#8d857a'>PLACEHOLDER · ${kind.toUpperCase()}</text>`;
+  }
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s + '</svg>');
+}
+
+/* ---- 布局 ---- */
+function layout() {
+  const m = C.visual.margin, vw = innerWidth, vh = innerHeight;
+  const aw = vw * (1 - 2 * m.side), ah = vh * (1 - m.top - m.bottom);
+  let w = aw, h = aw / aspect;
+  if (h > ah) { h = ah; w = ah * aspect; }
+  frame.style.width = w + 'px'; frame.style.height = h + 'px';
+  frame.style.marginTop = (vh * (m.top - m.bottom)) + 'px';
+}
+addEventListener('resize', layout);
+
+/* ------------------------------------------------------------------ 热区与分区 */
+const svg = $('hits'), earPoly = $('ear');
+const VW = 1000; let VH = 1000;
+const hitEls = C.tubes.map((t, i) => {
+  const l = document.createElementNS(SVGNS, 'line'); l.classList.add('hit'); l.dataset.i = i;
+  $('tubeHits').appendChild(l); return l;
+});
+const lblEls = C.tubes.map((t, i) => {
+  const tx = document.createElementNS(SVGNS, 'text'); tx.classList.add('lbl'); tx.textContent = pad2(i + 1);
+  $('labels').appendChild(tx); return tx;
+});
+function buildHits() {
+  VH = Math.round(VW / aspect);
+  svg.setAttribute('viewBox', `0 0 ${VW} ${VH}`);
+  earPoly.setAttribute('points', C.earOutline.map(([x, y]) => `${(x * VW).toFixed(1)},${(y * VH).toFixed(1)}`).join(' '));
+  C.tubes.forEach((t, i) => {
+    const [x1, y1, x2, y2, r] = t.hit, l = hitEls[i];
+    l.setAttribute('x1', x1 * VW); l.setAttribute('y1', y1 * VH); l.setAttribute('x2', x2 * VW); l.setAttribute('y2', y2 * VH);
+    l.setAttribute('stroke-width', Math.max(2 * r * VW, 30));
+    lblEls[i].setAttribute('x', t.area[0] * VW); lblEls[i].setAttribute('y', t.area[1] * VH);
+  });
+  if (S.debug) drawRegions();
+}
+buildHits();
+function regionAt(x, y) {        // x, y：0–1；返回离得最近的分区中心对应的管子
+  let best = 0, bd = Infinity;
+  C.tubes.forEach((t, i) => { const dx = (x - t.area[0]) * aspect, dy = y - t.area[1], d = dx * dx + dy * dy; if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+function inEar(x, y) {
+  const P = C.earOutline; let ins = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const [xi, yi] = P[i], [xj, yj] = P[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) ins = !ins;
+  }
+  return ins;
+}
+function drawRegions() {         // 调试：给每个分区上色
+  const cv = $('regions'), n = 260, nh = Math.round(n / aspect);
+  cv.width = n; cv.height = nh;
+  const g = cv.getContext('2d'), img = g.createImageData(n, nh);
+  for (let y = 0; y < nh; y++) for (let x = 0; x < n; x++) {
+    const u = (x + .5) / n, v = (y + .5) / nh; if (!inEar(u, v)) continue;
+    const k = regionAt(u, v), hue = k * 360 / N, o = (y * n + x) * 4;
+    const c = hsl(hue, .75, .5); img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+}
+function hsl(h, s, l) { const f = n => { const k = (n + h / 30) % 12, a = s * Math.min(l, 1 - l); return 255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))); }; return [f(0), f(8), f(4)]; }
+
+/* ------------------------------------------------------------------ 交互 */
+function toggle(i) { S.inserted.has(i) ? remove(i) : insert(i); }
+function insert(i) {
+  if (S.inserted.has(i)) return;
+  initAudio();
+  IMG.comp.classList.remove('resetting');
+  if (S.phase === 'nature') { stopNature(2.5); clearTimeout(S.autoT); }
+  S.inserted.add(i);
+  clearPreview();
+  IMG.layer[i].classList.add('in');
+  worsen(i);
+  startTube(i); sfx('pierce');
+  setPhase('pierced');
+  afterChange();
+}
+function remove(i) {
+  if (!S.inserted.has(i)) return;
+  S.inserted.delete(i);
+  clearPreview();
+  IMG.layer[i].classList.remove('in');
+  stopTube(i); sfx('pull');
+  if (!count() && C.flow.natureWhenEmpty) {
+    setPhase('nature');
+    setTimeout(startNature, 600);
+    clearTimeout(S.autoT);
+    if (C.flow.autoResetSeconds > 0) S.autoT = setTimeout(reset, C.flow.autoResetSeconds * 1000);
+  } else if (!count()) setPhase('pierced');
+  afterChange();
+}
+/* 伤势只增不减：每插入一次，整体红肿加深一级；第一次刺入某处，那里的伤口出现并一直留着 */
+function worsen(i) {
+  S.events++;
+  if (!S.wounded.has(i)) { S.wounded.add(i); if (IMG.wound[i]) IMG.wound[i].classList.add('in'); }
+  IMG.blood.style.opacity = Math.min(1, S.events / C.severity.fullAfter) * C.severity.maxOpacity;
+}
+function reset() {             // R：回到最初（干净、安静）
+  clearTimeout(S.autoT);
+  IMG.comp.classList.add('resetting');
+  IMG.layer.forEach(l => l.classList.remove('in'));
+  IMG.wound.forEach(w => w && w.classList.remove('in'));
+  IMG.blood.style.opacity = 0;
+  S.inserted.clear(); S.wounded.clear(); S.events = 0;
+  stopAllTubes(1.2); stopNature(2.2);
+  for (const k in PAUSED) delete PAUSED[k];
+  clearPreview();
+  setPhase('intro');
+  afterChange();
+}
+function afterChange() {
+  S.suppress = S.rawKey; S.hoverKey = null;
+  hitEls.forEach((l, i) => l.classList.toggle('in', S.inserted.has(i)));
+  const vis = S.phase === 'pierced' ? count() / N * C.visual.pressure : 0;
+  $('pressure').style.opacity = vis;
+  updateCursor(); renderDebug();
+}
+
+/* 点在哪：插着的管子本身 → 那根；耳朵里 → 该区域的那根；其他 → 无 */
+function targetAt(e) {
+  const t = e.target;
+  if (t.classList && t.classList.contains('hit') && t.classList.contains('in')) return { key: 't' + t.dataset.i, i: +t.dataset.i };
+  if (t === earPoly) {
+    const r = svg.getBoundingClientRect();
+    const i = regionAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+    return { key: 'r' + i, i };
+  }
+  return null;
+}
+svg.addEventListener('pointerdown', e => {
+  if (e.button > 0) return;
+  if (S.debug) showPoint(e);
+  if (S.debug && e.shiftKey) return;
+  const tg = targetAt(e);
+  if (tg) toggle(tg.i);
+});
+svg.addEventListener('pointermove', e => {
+  const tg = targetAt(e), key = tg ? tg.key : null;
+  if (key !== S.rawKey) { S.rawKey = key; if (key !== S.suppress) S.suppress = undefined; }
+  S.hover = tg && key !== S.suppress ? tg.i : null;
+  updatePreview(); updateCursor(tg);
+});
+svg.addEventListener('pointerleave', () => { S.rawKey = null; S.suppress = undefined; S.hover = null; updatePreview(); });
+document.addEventListener('pointerdown', () => initAudio());   // 任意一次点击都可以解锁浏览器音频
+
+/* 悬停预览：未插入 → 淡淡浮现；已插入 → 变半透明 */
+let pvLayer = null;
+function clearPreview() { if (pvLayer != null) { IMG.layer[pvLayer].style.opacity = ''; pvLayer = null; } }
+function updatePreview() {
+  const h = C.ui.hoverPreview ? S.hover : null;
+  if (h === pvLayer) return;
+  clearPreview();
+  if (h == null) return;
+  IMG.layer[h].style.opacity = S.inserted.has(h) ? 1 - C.ui.pullPreview : C.ui.ghostOpacity;
+  pvLayer = h;
+}
+const CUR = {
+  pierce: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cg fill='none' stroke-width='1.2'%3E%3Ccircle cx='16' cy='16' r='9' stroke='%23000' stroke-opacity='.45' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='9' stroke='%23f2ece0'/%3E%3Cpath d='M16 11v10M11 16h10' stroke='%23f2ece0'/%3E%3C/g%3E%3C/svg%3E") 16 16, crosshair`,
+  pull: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cg fill='none' stroke-width='1.2'%3E%3Ccircle cx='16' cy='16' r='9' stroke='%23000' stroke-opacity='.45' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='9' stroke='%23f2ece0'/%3E%3Cpath d='M11 16h10' stroke='%23f2ece0'/%3E%3C/g%3E%3C/svg%3E") 16 16, pointer`,
+};
+function updateCursor(tg) {
+  if (tg === undefined) { svg.style.cursor = ''; return; }
+  svg.style.cursor = !tg ? '' : !C.ui.cursor ? 'pointer' : S.inserted.has(tg.i) ? CUR.pull : CUR.pierce;
+}
+
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+  const k = e.key, num = '1234567890-='.indexOf(k);
+  if (num >= 0 && num < N) toggle(num);
+  else if (k === 'r' || k === 'R') { if (S.phase !== 'intro' || S.events) reset(); }
+  else if (k === 'm' || k === 'M') toggleMute();
+  else if (k === 'f' || k === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {}); }
+  else if (k === 'd' || k === 'D') { S.debug = !S.debug; document.body.classList.toggle('debug', S.debug); if (S.debug) drawRegions(); renderDebug(); }
+});
+
+/* 鼠标静止时隐藏光标（投影展示用） */
+let idleT;
+function poke() {
+  document.body.classList.remove('idle');
+  clearTimeout(idleT);
+  if (C.ui.idleHideSeconds > 0) idleT = setTimeout(() => document.body.classList.add('idle'), C.ui.idleHideSeconds * 1000);
+}
+addEventListener('pointermove', poke); addEventListener('pointerdown', poke);
+
+/* ------------------------------------------------------------------ 声音 */
+const AU = { ctx: null };
+const fetches = {}, SRC = {}, SRCR = {};
+const VOICES = new Map();
+let NAT = null;
+
+function allFiles() {
+  const f = new Set();
+  C.tubes.forEach(t => t.sound && t.sound.file && f.add(t.sound.file));
+  [C.nature.file, C.sfx.pierce, C.sfx.pull].forEach(x => x && f.add(x));
+  return [...f];
+}
+if (location.protocol !== 'file:') allFiles().forEach(f => {   // 页面打开就先下载（不需要用户手势）；file:// 下 fetch 不可用，跳过
+  fetches[f] = fetch(encodeURI(f)).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).catch(() => null);
+});
+function resolveFile(f) {
+  if (!f) return Promise.resolve({ kind: 'none' });
+  if (SRC[f]) return SRC[f];
+  return SRC[f] = (async () => {
+    const ab = await (fetches[f] || null);
+    if (ab && AU.ctx) {
+      try { const buffer = await AU.ctx.decodeAudioData(ab.slice(0)); return { kind: 'buffer', buffer }; }
+      catch (e) { console.warn('[ear] 无法解码', f, e); }
+    }
+    // 直接双击打开 index.html（file://）时 fetch 不可用，改用 <audio> 元素播放
+    const ok = await new Promise(res => {
+      const el = new Audio(); let done = false; const fin = v => { if (!done) { done = true; res(v); } };
+      el.preload = 'auto';
+      el.addEventListener('loadedmetadata', () => fin(true), { once: true });
+      el.addEventListener('error', () => fin(false), { once: true });
+      setTimeout(() => fin(false), 6000);
+      el.src = encodeURI(f); el.load();
+    });
+    if (!ok) console.info('[ear] 找不到音频，使用合成音代替：', f);
+    return ok ? { kind: 'media', url: encodeURI(f) } : { kind: 'none' };
+  })().then(r => (SRCR[f] = r, renderDebug(), r));
+}
+
+function initAudio() {
+  if (AU.ctx) { AU.ctx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  const ctx = AU.ctx = new AC({ latencyHint: 'interactive' });
+  AU.master = ctx.createGain(); AU.master.gain.value = C.audio.masterGain;
+  AU.comp = ctx.createDynamicsCompressor();
+  AU.comp.threshold.value = -20; AU.comp.knee.value = 14; AU.comp.ratio.value = 5; AU.comp.attack.value = 0.012; AU.comp.release.value = 0.35;
+  AU.city = ctx.createGain(); AU.city.gain.value = C.audio.cityGain;
+  AU.city.connect(AU.comp); AU.comp.connect(AU.master);
+  AU.nature = ctx.createGain(); AU.nature.connect(AU.master);
+  AU.sfx = ctx.createGain(); AU.sfx.gain.value = C.sfx.gain; AU.sfx.connect(AU.master);
+  AU.limiter = ctx.createDynamicsCompressor();     // 安全限幅，防止叠加过多时爆音
+  AU.limiter.threshold.value = -3; AU.limiter.knee.value = 0; AU.limiter.ratio.value = 20; AU.limiter.attack.value = 0.002; AU.limiter.release.value = 0.12;
+  AU.master.connect(AU.limiter).connect(ctx.destination);
+  AU.analyser = ctx.createAnalyser(); AU.analyser.fftSize = 1024; AU.comp.connect(AU.analyser);
+  AU.ir = makeIR(ctx, 4.2, 2.4);
+  ctx.resume();
+  allFiles().forEach(resolveFile);
+}
+
+/* 噪声与混响素材 */
+const NOISE = new WeakMap();
+function noiseBuf(ctx, kind) {
+  let m = NOISE.get(ctx); if (!m) NOISE.set(ctx, m = {});
+  if (m[kind]) return m[kind];
+  const len = ctx.sampleRate * 4, b = ctx.createBuffer(1, len, ctx.sampleRate), d = b.getChannelData(0);
+  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, last = 0;
+  for (let i = 0; i < len; i++) {
+    const w = Math.random() * 2 - 1;
+    if (kind === 'white') d[i] = w * 0.5;
+    else if (kind === 'pink') {
+      b0 = .99886 * b0 + w * .0555179; b1 = .99332 * b1 + w * .0750759; b2 = .969 * b2 + w * .153852;
+      b3 = .8665 * b3 + w * .3104856; b4 = .55 * b4 + w * .5329522; b5 = -.7616 * b5 - w * .016898;
+      d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * .5362) * .11; b6 = w * .115926;
+    } else { last = (last + .02 * w) / 1.02; d[i] = last * 3.5; }
+  }
+  // 首尾交叉淡化，循环无缝
+  const x = Math.floor(ctx.sampleRate * .05);
+  for (let i = 0; i < x; i++) { const k = i / x; d[len - x + i] = d[len - x + i] * (1 - k) + d[i] * k; }
+  return m[kind] = b;
+}
+function makeIR(ctx, sec, decay) {
+  const len = Math.floor(ctx.sampleRate * sec), b = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const d = b.getChannelData(c);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay) * (i < 400 ? i / 400 : 1);
+  }
+  return b;
+}
+function distCurve(k) {
+  const n = 1024, c = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const x = i * 2 / n - 1; c[i] = (1 + k) * x / (1 + k * Math.abs(x)); }
+  return c;
+}
+
+/* 合成器小工具：一个 voice 管理自己的节点和定时器 */
+function makeVoice(ctx) {
+  const offline = typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext;
+  const v = { ctx, nodes: [], out: ctx.createGain(), dead: false };
+  v.osc = (type, f) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.start(); v.nodes.push(o); return o; };
+  v.noise = kind => { const s = ctx.createBufferSource(); s.buffer = noiseBuf(ctx, kind); s.loop = true; s.start(0, Math.random() * 3.5); v.nodes.push(s); return s; };
+  v.filter = (type, f, q = 0.7) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; };
+  v.gain = g => { const n = ctx.createGain(); n.gain.value = g; return n; };
+  v.pan = p => { if (!ctx.createStereoPanner) return v.gain(1); const n = ctx.createStereoPanner(); n.pan.value = p; return n; };
+  v.lfo = (f, depth, param, type = 'sine') => { const o = v.osc(type, f); const g = v.gain(depth); o.connect(g); g.connect(param); return o; };
+  // every(fn)：fn(t) 在时间 t 安排一个事件，并返回距离下一个事件的秒数
+  v.every = fn => {
+    if (offline) { let t = 0.05; while (t < ctx.length / ctx.sampleRate) t += Math.max(0.05, fn(t)); return; }
+    let next = ctx.currentTime + 0.05;
+    const tick = () => {
+      if (v.dead) return;
+      while (next < ctx.currentTime + 0.6) next += Math.max(0.05, fn(next));
+      v.timer = setTimeout(tick, 150);
+    };
+    tick();
+  };
+  v.stop = () => { v.dead = true; clearTimeout(v.timer); v.nodes.forEach(n => { try { n.stop(); } catch (e) {} }); try { v.out.disconnect(); } catch (e) {} };
+  return v;
+}
+
+/* ---- 城市噪音（临时测试用的合成音，放入真实录音后自动被替换） ---- */
+const SYNTHS = {
+  horn(v) {           // 汽车喇叭：两个方波，随机的长/短/连按
+    const lp = v.filter('lowpass', 2300), gate = v.gain(0);
+    v.osc('square', 415).connect(lp); v.osc('square', 497).connect(lp);
+    lp.connect(gate).connect(v.out);
+    const pats = [[0.6], [0.16, 0.12, 0.16], [1.2], [0.1, 0.09, 0.1, 0.09, 0.55]];
+    v.every(t => {
+      let x = t; const p = pick(pats);
+      for (let k = 0; k < p.length; k += 2) {
+        gate.gain.setTargetAtTime(0.3, x, 0.006); gate.gain.setTargetAtTime(0, x + p[k], 0.012);
+        x += p[k] + (p[k + 1] || 0);
+      }
+      return (x - t) + rand(0.7, 2.8);
+    });
+  },
+  siren(v) {          // 警笛（wail）：频率缓慢上下扫
+    const o = v.osc('sawtooth', 950), o2 = v.osc('triangle', 1900);
+    const l = v.osc('sine', 0.21), lg = v.gain(420), lg2 = v.gain(840);
+    l.connect(lg).connect(o.frequency); l.connect(lg2).connect(o2.frequency);
+    const bp = v.filter('bandpass', 1300, 0.6), lp = v.filter('lowpass', 3800), g = v.gain(0.55), g2 = v.gain(0.12);
+    o.connect(bp); o2.connect(g2).connect(bp); bp.connect(lp).connect(g).connect(v.out);
+    v.lfo(0.045, 0.22, g.gain);
+  },
+  rumble(v) {         // 卡车 / 交通低频
+    const n = v.noise('brown'), lp = v.filter('lowpass', 190, 0.6), g = v.gain(0.75);
+    n.connect(lp).connect(g).connect(v.out); v.lfo(0.07, 0.3, g.gain);
+    const e = v.osc('sawtooth', 46), elp = v.filter('lowpass', 240, 3), eg = v.gain(0.16);
+    e.connect(elp).connect(eg).connect(v.out); v.lfo(0.11, 7, e.frequency);
+    v.every(t => {   // 偶尔换挡
+      const f = rand(38, 62); e.frequency.setTargetAtTime(f, t, 0.6);
+      return rand(2.5, 6);
+    });
+  },
+  jackhammer(v) {     // 电镐：一阵一阵的高速撞击
+    const n = v.noise('white'), bp = v.filter('bandpass', 1700, 0.9);
+    const am = v.gain(0.5), sq = v.osc('square', 17), sg = v.gain(0.5);
+    sq.connect(sg).connect(am.gain);
+    const th = v.osc('sine', 68), tg = v.gain(0.5); sg.connect(tg.gain); th.connect(tg);
+    const gate = v.gain(0), tl = v.gain(0.9);
+    n.connect(bp).connect(am).connect(gate); tg.connect(tl).connect(gate); gate.connect(v.out);
+    v.every(t => {
+      const on = rand(1.2, 2.8); sq.frequency.setValueAtTime(rand(15, 20), t);
+      gate.gain.setTargetAtTime(0.85, t, 0.01); gate.gain.setTargetAtTime(0, t + on, 0.02);
+      return on + rand(0.4, 1.6);
+    });
+  },
+  beeper(v) {         // 倒车提示音：嘀——嘀——
+    const o = v.osc('sine', 1046), o2 = v.osc('square', 1046), o2g = v.gain(0.05);
+    const am = v.gain(0.5), sq = v.osc('square', 1), sl = v.filter('lowpass', 45), sg = v.gain(0.5);
+    sq.connect(sl).connect(sg).connect(am.gain);
+    const hp = v.filter('highpass', 600), g = v.gain(0.42);
+    o.connect(am); o2.connect(o2g).connect(am); am.connect(hp).connect(g).connect(v.out);
+  },
+  screech(v) {        // 地铁 / 刹车尖啸
+    const n = v.noise('white'), bp = v.filter('bandpass', 3300, 30), bpg = v.gain(5);
+    const o = v.osc('sine', 3150), og = v.gain(0.22); v.lfo(5.5, 28, o.frequency);
+    const o2 = v.osc('sine', 4720), o2g = v.gain(0.06); v.lfo(6.3, 40, o2.frequency);
+    const gate = v.gain(0);
+    n.connect(bp).connect(bpg).connect(gate); o.connect(og).connect(gate); o2.connect(o2g).connect(gate); gate.connect(v.out);
+    v.every(t => {
+      const d = rand(1.4, 3.4), f = rand(2900, 3500);
+      o.frequency.setTargetAtTime(f, t, 0.4); bp.frequency.setTargetAtTime(f * 1.04, t, 0.4);
+      gate.gain.setTargetAtTime(0.55, t, d * 0.22); gate.gain.setTargetAtTime(0, t + d * 0.7, d * 0.14);
+      return d + rand(0.5, 2.6);
+    });
+  },
+  crowd(v) {          // 人群 / 街头嘈杂
+    const n = v.noise('pink');
+    [[380, 3], [1150, 4], [2500, 5]].forEach(([f, q]) => {
+      const bp = v.filter('bandpass', f, q), g = v.gain(0.5);
+      n.connect(bp).connect(g).connect(v.out);
+      v.lfo(rand(1.1, 3.7), 0.45, g.gain); v.lfo(rand(0.3, 0.9), f * 0.15, bp.frequency);
+    });
+    const n2 = v.noise('pink'), lp = v.filter('lowpass', 900), g2 = v.gain(0.35);
+    n2.connect(lp).connect(g2).connect(v.out); v.lfo(0.08, 0.15, g2.gain);
+  },
+  drill(v) {          // 电钻 / 切割机：启动-运转-停止
+    const o = v.osc('sawtooth', 210), o2 = v.osc('sawtooth', 318), mix = v.gain(0.4);
+    const ws = v.ctx.createWaveShaper(); ws.curve = distCurve(6);
+    const hp = v.filter('highpass', 350), lp = v.filter('lowpass', 5200), gate = v.gain(0);
+    o.connect(mix); o2.connect(mix); mix.connect(ws).connect(hp).connect(lp).connect(gate).connect(v.out);
+    v.lfo(9, 5, o.frequency);
+    v.every(t => {
+      const d = rand(2, 4.5), f = rand(190, 260);
+      [[o, 1], [o2, 1.515]].forEach(([os, m]) => {
+        os.frequency.setValueAtTime(f * m * 0.4, t); os.frequency.exponentialRampToValueAtTime(f * m, t + 0.5);
+        os.frequency.setValueAtTime(f * m, t + d - 0.45); os.frequency.exponentialRampToValueAtTime(f * m * 0.5, t + d);
+      });
+      gate.gain.setTargetAtTime(0.32, t, 0.05); gate.gain.setTargetAtTime(0, t + d - 0.3, 0.12);
+      return d + rand(0.8, 2.2);
+    });
+  },
+  alarm(v) {          // 车辆防盗警报：几种模式轮换
+    const o = v.osc('square', 800), bp = v.filter('bandpass', 1400, 0.8), gate = v.gain(0);
+    o.connect(bp).connect(gate).connect(v.out);
+    v.every(t => {
+      let x = t; const mode = pick(['whoop', 'chirp', 'wail']);
+      if (mode === 'whoop') for (let k = 0; k < 6; k++) { o.frequency.setValueAtTime(600, x); o.frequency.linearRampToValueAtTime(1500, x + 0.3); gate.gain.setValueAtTime(0.24, x); x += 0.32; }
+      else if (mode === 'chirp') for (let k = 0; k < 10; k++) { o.frequency.setValueAtTime(k % 2 ? 1300 : 900, x); gate.gain.setValueAtTime(0.24, x); gate.gain.setValueAtTime(0, x + 0.09); x += 0.12; }
+      else { o.frequency.setValueAtTime(700, x); o.frequency.linearRampToValueAtTime(1300, x + 0.9); o.frequency.linearRampToValueAtTime(700, x + 1.8); gate.gain.setValueAtTime(0.24, x); x += 1.8; }
+      gate.gain.setValueAtTime(0, x);
+      return (x - t) + rand(0.15, 0.7);
+    });
+  },
+  heli(v) {           // 直升机：低频的旋翼拍打
+    const n = v.noise('brown'), lp = v.filter('lowpass', 420, 1), am = v.gain(0.45);
+    const l = v.osc('sawtooth', 11), lf = v.filter('lowpass', 70), lg = v.gain(0.45);
+    l.connect(lf).connect(lg).connect(am.gain);
+    const dist = v.gain(1);
+    n.connect(lp).connect(am).connect(dist).connect(v.out); v.lfo(0.04, 0.35, dist.gain);
+    const w = v.osc('sine', 1720), wg = v.gain(0.012); w.connect(wg).connect(v.out);
+  },
+  roar(v) {           // 交通轰鸣 + 公交气刹"嘶——"
+    const n = v.noise('pink'), lp = v.filter('lowpass', 1400, 0.5), g = v.gain(0.6);
+    n.connect(lp).connect(g).connect(v.out); v.lfo(0.09, 0.2, g.gain);
+    const h = v.noise('white'), hp = v.filter('highpass', 2600), hg = v.gain(0);
+    h.connect(hp).connect(hg).connect(v.out);
+    v.every(t => { hg.gain.setTargetAtTime(0.5, t, 0.01); hg.gain.setTargetAtTime(0, t + 0.08, 0.45); return rand(2.5, 6); });
+  },
+};
+/* 各合成音的响度校准（离线测量得到，使 gain = 1 时各层大致一样响） */
+const SYNTH_NORM = { horn: 0.36, siren: 0.28, rumble: 0.62, jackhammer: 0.28, beeper: 0.24, screech: 0.85, crowd: 1.0, drill: 0.45, alarm: 0.42, heli: 0.7, roar: 0.64 };
+
+const PAUSED = {};   // 每根管子录音暂停时的位置（秒），再次插入时从这里继续
+const MEDIA = {};    // file:// 下每根管子各自的 <audio> 元素（暂停后保留，以便续播）
+function startTube(i) {
+  if (!AU.ctx) return;
+  const old = VOICES.get(i); if (old) killVoice(old);
+  const t = C.tubes[i], snd = t.sound || {}, ctx = AU.ctx, g = snd.gain == null ? 1 : snd.gain;
+  const v = { i, alive: true, out: ctx.createGain(), inner: null, media: null, kind: '…' };
+  v.out.gain.value = 0;
+  let node = v.out;
+  if (ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = clamp((t.pan || 0) * C.audio.panAmount, -1, 1); v.out.connect(p); node = p; }
+  node.connect(AU.city);
+  VOICES.set(i, v);
+  resolveFile(snd.file).then(src => {
+    if (!v.alive) return;
+    let target;
+    if (src.kind === 'buffer') {
+      const s = ctx.createBufferSource(); s.buffer = src.buffer; s.loop = true;
+      const off = PAUSED[i] != null ? PAUSED[i] : Math.random() * src.buffer.duration * 0.8;
+      s.connect(v.out); s.start(0, off);
+      v.t0 = ctx.currentTime; v.off0 = off; v.dur = src.buffer.duration;
+      v.inner = { stop: () => { try { s.stop(); } catch (e) {} } }; v.kind = 'file';
+      target = g * C.audio.fileLevel;
+    } else if (src.kind === 'media') {
+      let el = MEDIA[i];
+      if (!el) {
+        el = MEDIA[i] = new Audio(src.url); el.loop = true; el.volume = 0;
+        el.addEventListener('loadedmetadata', () => { try { el.currentTime = Math.random() * el.duration * 0.8; } catch (e) {} }, { once: true });
+      }
+      el.muted = S.muted; el.play().catch(() => {});
+      v.media = el; v.kind = 'file (audio element)';
+      mediaFade(el, clamp(g * C.audio.fileLevel * C.audio.cityGain * C.audio.masterGain, 0, 1), C.audio.fadeIn);
+      target = 0;
+    } else {
+      const name = SYNTHS[snd.synth] ? snd.synth : 'roar';
+      const sv = makeVoice(ctx); SYNTHS[name](sv); sv.out.connect(v.out);
+      v.inner = sv; v.kind = 'synth: ' + name;
+      target = g * (SYNTH_NORM[name] || 1) * C.audio.synthLevel;
+    }
+    const now = ctx.currentTime, p = v.out.gain;
+    p.cancelScheduledValues(now); p.setValueAtTime(0, now);
+    p.linearRampToValueAtTime(target * 1.25, now + Math.min(0.08, C.audio.fadeIn));  // 刺入的瞬间稍微冲一下
+    p.linearRampToValueAtTime(target, now + C.audio.fadeIn);
+    renderDebug();
+  });
+}
+function killVoice(v) { v.alive = false; v.inner && v.inner.stop(); try { v.out.disconnect(); } catch (e) {} }
+function stopTube(i, fade = C.audio.fadeOut) {     // 淡出并暂停（记住位置）
+  const v = VOICES.get(i); if (!v) return;
+  VOICES.delete(i); v.alive = false;
+  const ctx = AU.ctx; if (!ctx) return;
+  const now = ctx.currentTime, p = v.out.gain;
+  if (v.dur) PAUSED[i] = (v.off0 + (now - v.t0) + fade * 0.5) % v.dur;
+  if (p.cancelAndHoldAtTime) p.cancelAndHoldAtTime(now); else { p.cancelScheduledValues(now); p.setValueAtTime(p.value, now); }
+  p.setTargetAtTime(0, now, fade / 5);
+  if (v.media) { const el = v.media; mediaFade(el, 0, fade, () => { if (![...VOICES.values()].some(x => x.media === el)) el.pause(); }); }
+  setTimeout(() => { v.inner && v.inner.stop(); try { v.out.disconnect(); } catch (e) {} }, fade * 1000 + 400);
+}
+function stopAllTubes(fade) { [...VOICES.keys()].forEach(i => stopTube(i, fade)); }
+
+function mediaFade(el, to, dur, done) {
+  const from = el.volume, t0 = performance.now();
+  clearInterval(el._fade);
+  el._fade = setInterval(() => {
+    const k = Math.min(1, (performance.now() - t0) / (dur * 1000));
+    el.volume = clamp(from + (to - from) * k, 0, 1);
+    if (k >= 1) { clearInterval(el._fade); done && done(); }
+  }, 30);
+}
+
+/* ---- 回归自然：正弦和声 + 钟声 + 风声 / 流水 / 鸟鸣（或自然音文件） ---- */
+function startNature() {
+  if (!AU.ctx || NAT || (S.phase !== 'ending' && S.phase !== 'nature')) return;
+  const ctx = AU.ctx, out = ctx.createGain(), rev = ctx.createConvolver();
+  rev.buffer = AU.ir; rev.connect(out);
+  out.gain.setValueAtTime(0, ctx.currentTime); out.gain.linearRampToValueAtTime(1, ctx.currentTime + C.nature.fadeIn);
+  out.connect(AU.nature);
+  const nat = NAT = { out, rev, parts: [], media: null, kind: [] };
+  resolveFile(C.nature.file).then(src => {
+    if (NAT !== nat) return;
+    if (src.kind === 'buffer') {
+      const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = src.buffer; s.loop = true; g.gain.value = C.nature.fileGain;
+      s.connect(g).connect(out); s.start(); nat.parts.push({ stop: () => { try { s.stop(); } catch (e) {} } }); nat.kind.push('file');
+    } else if (src.kind === 'media') {
+      const el = new Audio(src.url); el.loop = true; el.volume = 0; el.muted = S.muted; el.play().catch(() => {});
+      mediaFade(el, clamp(C.nature.fileGain * C.audio.masterGain, 0, 1), C.nature.fadeIn);
+      nat.media = el; nat.kind.push('file (audio element)');
+    }
+    if (C.nature.sine) { nat.parts.push(naturePad(ctx, nat)); nat.kind.push('sine pad'); }
+    const amb = C.nature.synthAmbience === true || (C.nature.synthAmbience === 'auto' && src.kind === 'none');
+    if (amb) { nat.parts.push(natureAmbience(ctx, nat)); nat.kind.push('synth ambience'); }
+    renderDebug();
+  });
+}
+function stopNature(fade = 2) {
+  const nat = NAT; if (!nat) return; NAT = null;
+  const ctx = AU.ctx, now = ctx.currentTime, p = nat.out.gain;
+  if (p.cancelAndHoldAtTime) p.cancelAndHoldAtTime(now); else { p.cancelScheduledValues(now); p.setValueAtTime(p.value, now); }
+  p.setTargetAtTime(0, now, fade / 5);
+  if (nat.media) mediaFade(nat.media, 0, fade, () => nat.media.pause());
+  setTimeout(() => { nat.parts.forEach(x => x.stop()); try { nat.out.disconnect(); } catch (e) {} }, fade * 1000 + 600);
+}
+function naturePad(ctx, nat) {
+  const v = makeVoice(ctx), lp = v.filter('lowpass', 1900), g = v.gain(C.nature.sineGain), send = v.gain(0.55);
+  lp.connect(g); g.connect(nat.out); g.connect(send); send.connect(nat.rev);
+  // D 大调加九音，宽松排列；每个音由两只略微失谐的正弦组成，缓慢呼吸
+  [146.83, 220, 293.66, 369.99, 440, 554.37, 659.25].forEach((f, k) => {
+    const pn = v.pan(rand(-0.6, 0.6)); pn.connect(lp);
+    [-0.35, 0.35].forEach(dt => {
+      const o = v.osc('sine', f + dt), a = v.gain(0.09 / (1 + k * 0.18));
+      o.connect(a).connect(pn);
+      v.lfo(rand(0.03, 0.09), 0.08 / (1 + k * 0.18), a.gain);
+    });
+  });
+  const pent = [587.33, 659.25, 739.99, 880, 987.77, 1174.66, 1318.51];
+  v.every(t => {                       // 偶尔的柔和钟声
+    const o = ctx.createOscillator(), a = ctx.createGain(), p = v.pan(rand(-0.7, 0.7));
+    o.type = 'sine'; o.frequency.value = pick(pent);
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(0.1, t + 0.015); a.gain.exponentialRampToValueAtTime(0.0001, t + 4);
+    o.connect(a).connect(p); p.connect(nat.rev); p.connect(nat.out);
+    o.start(t); o.stop(t + 4.1);
+    return rand(2.2, 6);
+  });
+  return v;
+}
+function natureAmbience(ctx, nat) {
+  const v = makeVoice(ctx);
+  // 风
+  const wn = v.noise('pink'), wbp = v.filter('bandpass', 600, 0.7), wg = v.gain(0.26);
+  wn.connect(wbp).connect(wg).connect(nat.out); v.lfo(0.05, 300, wbp.frequency); v.lfo(0.07, 0.14, wg.gain);
+  // 流水
+  const sn = v.noise('white'), sbp = v.filter('bandpass', 2600, 0.5), sg = v.gain(0.06);
+  sn.connect(sbp).connect(sg).connect(nat.out); v.lfo(7.3, 0.02, sg.gain); v.lfo(0.13, 700, sbp.frequency);
+  // 鸟鸣
+  v.every(t => {
+    const n = 2 + Math.floor(Math.random() * 4), base = rand(2600, 4200), p = v.pan(rand(-0.8, 0.8));
+    p.connect(nat.out); p.connect(nat.rev);
+    let x = t;
+    for (let k = 0; k < n; k++) {
+      const o = ctx.createOscillator(), a = ctx.createGain(), d = rand(0.05, 0.13);
+      o.type = 'sine';
+      o.frequency.setValueAtTime(base * rand(0.9, 1.05), x);
+      o.frequency.exponentialRampToValueAtTime(base * rand(1.25, 1.6), x + d * 0.4);
+      o.frequency.exponentialRampToValueAtTime(base * rand(0.85, 1.05), x + d);
+      a.gain.setValueAtTime(0, x); a.gain.linearRampToValueAtTime(0.06, x + 0.01); a.gain.exponentialRampToValueAtTime(0.0001, x + d);
+      o.connect(a).connect(p); o.start(x); o.stop(x + d + 0.02);
+      x += d + rand(0.03, 0.12);
+    }
+    return (x - t) + rand(1.8, 7);
+  });
+  return v;
+}
+
+/* ---- 插入 / 拔出 的短音效 ---- */
+function sfx(kind) {
+  if (!AU.ctx) return;
+  const f = C.sfx[kind];
+  if (!f) return synthSfx(kind);
+  resolveFile(f).then(src => {
+    if (src.kind === 'buffer') { const s = AU.ctx.createBufferSource(); s.buffer = src.buffer; s.connect(AU.sfx); s.start(); }
+    else if (src.kind === 'media') { const el = new Audio(src.url); el.volume = clamp(C.sfx.gain, 0, 1); el.muted = S.muted; el.play().catch(() => {}); }
+    else synthSfx(kind);
+  });
+}
+function synthSfx(kind) {
+  const ctx = AU.ctx, t = ctx.currentTime + 0.005;
+  const env = (node, peak, a, d) => { const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d); node.connect(g); g.connect(AU.sfx); return g; };
+  const ns = ctx.createBufferSource(); ns.buffer = noiseBuf(ctx, 'white');
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; ns.connect(bp);
+  if (kind === 'pierce') {      // 金属刺入：一声短促的"叮"+闷响
+    bp.frequency.value = 3600; bp.Q.value = 2; env(bp, 0.9, 0.002, 0.07);
+    const o = ctx.createOscillator(); o.frequency.value = rand(2300, 2900); env(o, 0.12, 0.002, 0.45);
+    const th = ctx.createOscillator(); th.frequency.setValueAtTime(130, t); th.frequency.exponentialRampToValueAtTime(48, t + 0.14); env(th, 0.55, 0.003, 0.16);
+    ns.start(t, Math.random()); ns.stop(t + 0.2); o.start(t); o.stop(t + 0.6); th.start(t); th.stop(t + 0.25);
+  } else {                      // 拔出：摩擦着滑出来
+    bp.Q.value = 3; bp.frequency.setValueAtTime(2800, t); bp.frequency.exponentialRampToValueAtTime(500, t + 0.32); env(bp, 0.7, 0.04, 0.32);
+    const o = ctx.createOscillator(); o.frequency.setValueAtTime(320, t + 0.28); o.frequency.exponentialRampToValueAtTime(170, t + 0.4);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t + 0.28); g.gain.linearRampToValueAtTime(0.25, t + 0.29); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+    o.connect(g).connect(AU.sfx);
+    ns.start(t, Math.random()); ns.stop(t + 0.45); o.start(t + 0.27); o.stop(t + 0.45);
+  }
+}
+
+function toggleMute() {
+  S.muted = !S.muted;
+  if (AU.ctx) AU.master.gain.setTargetAtTime(S.muted ? 0 : C.audio.masterGain, AU.ctx.currentTime, 0.05);
+  Object.values(MEDIA).forEach(el => { el.muted = S.muted; });
+  if (NAT && NAT.media) NAT.media.muted = S.muted;
+}
+
+
+/* ------------------------------------------------------------------ 颤动 */
+const td = new Float32Array(1024); let lvl = 0, amp = 0;
+function loop(ms) {
+  let rms = 0;
+  if (AU.analyser) { AU.analyser.getFloatTimeDomainData(td); let s = 0; for (let i = 0; i < td.length; i += 2) s += td[i] * td[i]; rms = Math.sqrt(s / (td.length / 2)); }
+  lvl += (rms - lvl) * 0.12;
+  const target = S.phase === 'pierced' ? C.visual.tremor * Math.min(1, 0.4 * count() / N + lvl * 2.2) : 0;
+  amp += (target - amp) * 0.08;
+  if (amp > 0.03) {
+    const t = ms / 1000;
+    const x = amp * (Math.sin(t * 41.3) * 0.55 + Math.sin(t * 67.9 + 1.7) * 0.3 + (Math.random() - 0.5) * 0.3);
+    const y = amp * (Math.sin(t * 37.1 + 0.4) * 0.55 + Math.sin(t * 59.3 + 2.1) * 0.3 + (Math.random() - 0.5) * 0.3);
+    frame.style.transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0)`;
+  } else if (frame.style.transform) frame.style.transform = '';
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+/* ------------------------------------------------------------------ 调试面板（D） */
+function showPoint(e) {
+  const r = svg.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  const pt = $('pt'); pt.setAttribute('cx', x * VW); pt.setAttribute('cy', y * VH);
+  S.lastPt = `[${x.toFixed(4)}, ${y.toFixed(4)}]`;
+  renderDebug();
+}
+function renderDebug() {
+  if (!S.debug) return;
+  const st = el => imgStatus.get(el) || 'loading';
+  const snd = (t, i) => {
+    const v = VOICES.get(i); if (v) return '▶ ' + v.kind;
+    const f = t.sound && t.sound.file, r = f && SRCR[f];
+    if (!f) return 'synth: ' + (t.sound && t.sound.synth);
+    if (!r) return AU.ctx ? 'checking ' + f : 'file: ' + f + ' (checked on first click)';
+    return r.kind === 'none' ? 'synth: ' + t.sound.synth + '   (missing ' + f + ')' : 'file: ' + f;
+  };
+  let s = `PHASE ${S.phase}   ${count()}/${N} inserted   severity ${S.events}/${C.severity.fullAfter}   ${location.protocol === 'file:' ? 'file://' : 'http'}\n`;
+  s += `CLEAN  ${st(IMG.clean)}   ${IMG.clean._src}\nBLOOD  ${C.images.blood ? st(IMG.blood) + '   ' + IMG.blood._src : '—'}\n\n`;
+  C.tubes.forEach((t, i) => {
+    s += `${pad2(i + 1)} ${S.inserted.has(i) ? '●' : '○'}${S.wounded.has(i) ? '✕' : ' '} ${t.name.padEnd(17)} layer: ${st(IMG.layer[i]).padEnd(11)} wound: ${(IMG.wound[i] ? st(IMG.wound[i]) : '—').padEnd(11)} ${snd(t, i)}\n`;
+  });
+  const nf = C.nature.file && SRCR[C.nature.file];
+  s += `\nNATURE ${NAT ? NAT.kind.join(' + ') : '—'}   ${C.nature.file || ''} ${nf ? (nf.kind === 'none' ? '(missing → synth)' : '(' + nf.kind + ')') : ''}`;
+  s += `\n\n● 插着  ✕ 已留下伤口\n彩色 = 耳朵分区（数字 = 分区中心 area）\nShift+click → coordinates   ${S.lastPt || ''}`;
+  s += `\nkeys: 1…9 0 - toggle tubes · R reset · M mute · F fullscreen · D debug`;
+  $('debug').textContent = s;
+}
+
+/* ------------------------------------------------------------------ 启动 */
+layout();
+setPhase('intro');
+poke();
+window.__EAR = { S, AU, C, SYNTHS, makeVoice, toggle, insert, remove, reset, regionAt, imgStatus, IMG, VOICES, PAUSED, get NAT() { return NAT; } };
+})();
+</script>
+</body>
+</html>
