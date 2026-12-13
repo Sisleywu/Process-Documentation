@@ -9,6 +9,33 @@
     <title>Week 13 — Creative Inquiry V</title>
 
     <link rel="stylesheet" href="../style.css">
+
+    <style>
+        .week13-page { box-sizing: border-box; width: 100%; max-width: 1120px; margin: 0 auto; padding: 40px 32px 80px; }
+        .week13-page .doc-header { margin: 36px 0 56px; padding: 0; }
+        .week13-page .doc-section { display: block; margin: 0 0 56px; padding: 0; min-width: 0; }
+        .week13-page .section-number { margin: 0 0 10px; }
+        .week13-page h2 { margin: 0 0 24px; }
+        .week13-page h3 { margin: 28px 0 12px; }
+        .week13-page p { line-height: 1.65; margin: 0 0 16px; }
+        .week13-page figure { margin: 0; min-width: 0; max-width: 100%; }
+        .week13-page img { display: block; width: 100%; max-width: 100%; height: auto; object-fit: contain; }
+        .week13-page figcaption { font-size: 13px; color: #777; margin-top: 8px; line-height: 1.4; }
+        .week13-page .week13-survey,
+        .week13-page .week13-gallery,
+        .week13-page .week13-ear-grid { display: grid; gap: 20px; align-items: start; margin: 24px 0; }
+        .week13-page .week13-survey { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .week13-page .week13-gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .week13-page .week13-ear-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        .week13-page .week13-hero-image { max-width: 540px; margin: 24px auto; }
+        .week13-page .week13-website { margin: 24px 0; }
+        .week13-page .week13-project-link { display: inline-block; margin: 12px 0; }
+        @media (max-width: 700px) {
+            .week13-page { padding: 24px 20px 48px; }
+            .week13-page .week13-survey { grid-template-columns: minmax(0, 1fr); }
+            .week13-page .week13-gallery, .week13-page .week13-ear-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+    </style>
 </head>
 
 <body>
