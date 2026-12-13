@@ -3079,3 +3079,66 @@ body:has(.time-capsule-page) .capsule-travel-section {
     }
 
 }
+
+/* ==========================================
+   WEEK 13 - READING REFLECTION
+========================================== */
+
+body:has(.week13-reading-page) {
+    background-color: #ffffff;
+    color: #000000;
+}
+
+.week13-reading-page {
+    display: block;
+    visibility: visible;
+    opacity: 1;
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 40px 50px 100px;
+    font-family: Arial, sans-serif;
+    background-color: #ffffff;
+    color: #000000;
+}
+
+.week13-reading-page .doc-header {
+    display: block;
+    margin-top: 40px;
+    margin-bottom: 80px;
+}
+
+.week13-reading-page .doc-section {
+    display: block;
+    visibility: visible;
+    opacity: 1;
+    margin-top: 80px;
+}
+
+.week13-reading-page .doc-section > p:not(.section-number) {
+    display: block;
+    max-width: 850px;
+    font-size: 16px;
+    line-height: 1.8;
+    margin-bottom: 25px;
+    color: #000000;
+}
+
+.week13-reading-page .back-link {
+    color: #888;
+    text-decoration: none;
+}
+
+.week13-reading-page .back-link:hover {
+    color: #000;
+}
+
+@media (max-width: 700px) {
+    .week13-reading-page {
+        padding: 30px 20px 60px;
+    }
+
+    .week13-reading-page .doc-header h1 {
+        font-size: 36px;
+    }
+}
